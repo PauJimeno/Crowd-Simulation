@@ -60,6 +60,7 @@ public class Simulator : MonoBehaviour
         agents[i] = agents[last];       // swap the last agent into the hole
         agents[i].simIndex = i;
         agents.RemoveAt(last);
+        if (a.cell != null) { a.cell.agentCount--; a.cell = null; }
         a.simIndex = -1;
     }
 
@@ -73,28 +74,55 @@ public class Simulator : MonoBehaviour
     {
         updating = true;
 
-        for (int i = 0; i < agents.Count; i++)
+    for (int i = 0; i < agents.Count; i++)
+    {
+        Agent a = agents[i];
+
+        // Keep per-cell agent counts up to date (only touches counters on a cell change)
+        GridCell now = GridManager.Instance.grid.GetCell(a.transform.position);
+        if (now != a.cell)
         {
-            Agent a = agents[i];
-            PathManager path = a.Path;
-
-            // 2D vector to the goal (ignore Y)
-            Vector3 toGoal = path.Goal - a.transform.position;
-            toGoal.y = 0f;
-
-            // Goal reached? Threshold grows with step length to avoid overshooting
-            float threshold = Mathf.Max(path.goalRadius, a.maxSpeed * dt);
-            if (toGoal.magnitude <= threshold)
-            {
-                path.AssignNewGoal();
-                toGoal = path.Goal - a.transform.position;
-                toGoal.y = 0f;
-            }
-
-            a.velocity = toGoal.normalized * a.maxSpeed;
-
-            // TODO: scene boundary check (e.g. zero the velocity component pointing outside)
+            if (a.cell != null) a.cell.agentCount--;
+            if (now != null) now.agentCount++;
+            a.cell = now;
         }
+
+        PathManager path = a.Path;
+
+        if (path.replanInterval > 0f && Time.time >= path.nextReplanTime)
+        {
+            path.Replan();
+            path.ScheduleReplan();
+        }
+
+
+        // Need a route? (first tick, or the previous goal was reached)
+        if (!path.HasPath && !path.AssignNewGoal())
+        {
+            a.velocity = Vector3.zero;   // no valid path right now, retry next tick
+            continue;
+        }
+
+        // 2D vector to the current waypoint (ignore Y)
+        Vector3 toWp = path.CurrentWaypoint - a.transform.position;
+        toWp.y = 0f;
+
+        // Threshold grows with step length to avoid overshooting
+        float threshold = Mathf.Max(path.waypointRadius, a.maxSpeed * dt);
+        if (toWp.magnitude <= threshold)
+        {
+            path.NextWaypoint();
+            if (!path.HasPath && !path.AssignNewGoal())
+            {
+                a.velocity = Vector3.zero;
+                continue;
+            }
+            toWp = path.CurrentWaypoint - a.transform.position;
+            toWp.y = 0f;
+        }
+
+        a.velocity = toWp.normalized * a.maxSpeed;
+    }
 
         updating = false;
 

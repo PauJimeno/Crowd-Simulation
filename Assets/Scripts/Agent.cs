@@ -8,6 +8,7 @@ public class Agent : MonoBehaviour
     public Vector3 velocity;                         // magnitude = speed
 
     [HideInInspector] public int simIndex = -1;      // index in the Simulator's list
+    [HideInInspector] public GridCell cell;   // cell the agent is currently counted in
 
     public PathManager Path { get; private set; }
     Rigidbody rb;

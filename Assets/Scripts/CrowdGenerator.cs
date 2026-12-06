@@ -4,74 +4,67 @@ using UnityEngine;
 public class CrowdGenerator : MonoBehaviour
 {
     [SerializeField] Agent agentPrefab;
-    [SerializeField] Transform planeSurface;
+    [SerializeField] GridManager gridManager;
     [SerializeField, Min(1)] int agentCount = 50;
     [SerializeField] int maxAttemptsPerAgent = 30;
-    [HideInInspector] public int simIndex = -1;
 
     readonly List<Agent> agents = new List<Agent>();
 
-    float xMin, xMax, zMin, zMax, groundY;
-
     void Start()
     {
-        ComputeSceneLimits();
         Generate();
-    }
-
-    void ComputeSceneLimits()
-    {
-        Bounds b = planeSurface.GetComponent<Collider>().bounds;
-        float margin = agentPrefab.radius;       // keep agents fully on the plane
-        xMin = b.min.x + margin;  xMax = b.max.x - margin;
-        zMin = b.min.z + margin;  zMax = b.max.z - margin;
-        groundY = b.max.y;                       // top surface of the cube
-        Simulator.GetInstance().SetBounds(xMin, xMax, zMin, zMax);
     }
 
     void Generate()
     {
-        // Unity's cylinder has its pivot in the middle, so lift it by half its height
+        Grid grid = gridManager.grid;
+        float cellSize = grid.CellSize;
+        float groundY = gridManager.FloorY;
+
         CapsuleCollider cap = agentPrefab.GetComponent<CapsuleCollider>();
         float halfHeight = cap.height * 0.5f * agentPrefab.transform.localScale.y;
 
+        // Room left inside a cell around the agent's body
+        float jitter = Mathf.Max(0f, cellSize * 0.5f - agentPrefab.radius);
+        float minDist = 2f * agentPrefab.radius;
+
         for (int i = 0; i < agentCount; i++)
         {
-            if (!TryGetFreePosition(out float x, out float z))
+            if (!TryGetFreePosition(grid, jitter, minDist, out Vector3 p))
             {
                 Debug.LogWarning($"Only placed {agents.Count} of {agentCount} agents (no free space).");
                 break;
             }
 
-            Vector3 pos = new Vector3(x, groundY + halfHeight, z);
+            Vector3 pos = new Vector3(p.x, groundY + halfHeight, p.z);
             Quaternion rot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
 
             Agent newAgent = Instantiate(agentPrefab, pos, rot, transform);
             newAgent.name = "Agent_" + i;
             agents.Add(newAgent);
-
             Simulator.GetInstance().AddAgent(newAgent);
         }
     }
 
-    bool TryGetFreePosition(out float x, out float z)
+    bool TryGetFreePosition(Grid grid, float jitter, float minDist, out Vector3 result)
     {
-        float minDist = 2f * agentPrefab.radius;
         for (int attempt = 0; attempt < maxAttemptsPerAgent; attempt++)
         {
-            x = Random.Range(xMin, xMax);
-            z = Random.Range(zMin, zMax);
+            GridCell cell = grid.GetRandomFreeCell();
+            if (cell == null) break;
 
+            Vector3 p = cell.Center + new Vector3(Random.Range(-jitter, jitter), 0f,
+                                                  Random.Range(-jitter, jitter));
             bool free = true;
             foreach (Agent a in agents)
             {
-                float dx = a.transform.position.x - x;
-                float dz = a.transform.position.z - z;
+                float dx = a.transform.position.x - p.x;
+                float dz = a.transform.position.z - p.z;
                 if (dx * dx + dz * dz < minDist * minDist) { free = false; break; }
             }
-            if (free) return true;
+            if (free) { result = p; return true; }
         }
-        x = z = 0f;
+        result = default;
         return false;
     }
 }
