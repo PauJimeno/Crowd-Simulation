@@ -4,13 +4,15 @@ using UnityEngine;
 public class Agent : MonoBehaviour
 {
     public float maxSpeed = 2f;
-    public float radius = 0.5f;
+    public float radius = 0.22f;                     // keep equal to the capsule collider radius
+    public float maxForce = 8f;
     public Vector3 velocity;                         // magnitude = speed
 
     [HideInInspector] public int simIndex = -1;      // index in the Simulator's list
-    [HideInInspector] public GridCell cell;   // cell the agent is currently counted in
+    [HideInInspector] public GridCell cell;          // cell the agent is currently counted in
 
     public PathManager Path { get; private set; }
+    public float Mass => rb.mass;
     Rigidbody rb;
 
     void Awake()
@@ -21,9 +23,6 @@ public class Agent : MonoBehaviour
 
     void Update()
     {
-        // Apply the velocity decided by the simulator every frame (smooth at any FPS).
-        // Moving the Rigidbody instead of the transform lets the physics engine
-        // handle collisions (slide 15).
         rb.position += velocity * Time.deltaTime;
     }
 

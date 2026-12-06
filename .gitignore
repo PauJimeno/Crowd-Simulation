@@ -1,1 +1,8 @@
 .vscode/
+Assembly-CSharp-Editor.csproj
+Assembly-CSharp.csproj
+CA Animation.slnx
+Library/
+Logs/
+Temp/
+UserSettings/

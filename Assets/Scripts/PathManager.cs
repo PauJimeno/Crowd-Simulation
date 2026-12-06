@@ -3,18 +3,22 @@ using UnityEngine;
 
 public class PathManager : MonoBehaviour
 {
-    public float waypointRadius = 0.3f;     // distance at which a waypoint counts as reached
-    public int maxGoalAttempts = 10;        // tries to find a reachable random goal
+    public float waypointRadius = 0.6f;          // about 0.3 x cell size
+    public int maxGoalAttempts = 10;
+    public float replanInterval = 2f;            // seconds, 0 = never re-plan
+    [HideInInspector] public float nextReplanTime;
+
+    public IReadOnlyList<GridCell> Waypoints => path;
+    public int CurrentIndex => index;
 
     readonly List<GridCell> path = new List<GridCell>();
     int index;
+    GridCell goalCell;
 
     public bool HasPath => index < path.Count;
     public Vector3 CurrentWaypoint => path[index].Center;
+    public Vector3 PreviousWaypoint => path[Mathf.Max(index - 1, 0)].Center;
     public Vector3 Goal => path.Count > 0 ? path[path.Count - 1].Center : transform.position;
-    public float replanInterval = 2f;          // seconds, 0 = never re-plan
-    [HideInInspector] public float nextReplanTime;
-    GridCell goalCell;
 
     void Awake()
     {
@@ -22,10 +26,16 @@ public class PathManager : MonoBehaviour
         ScheduleReplan();
     }
 
-    // Advance to the next waypoint (HasPath becomes false after the last one)
     public void NextWaypoint() { index++; }
 
-    // Picks a random reachable goal and computes the path from the agent's current cell
+    // Waypoint after the current one, if any (used to slow down before corners)
+    public bool TryGetNextWaypoint(out Vector3 p)
+    {
+        if (index + 1 < path.Count) { p = path[index + 1].Center; return true; }
+        p = default;
+        return false;
+    }
+
     public bool AssignNewGoal()
     {
         path.Clear();
@@ -54,12 +64,10 @@ public class PathManager : MonoBehaviour
 
     public void ScheduleReplan()
     {
-        // random factor staggers agents so they don't all re-plan on the same tick
         nextReplanTime = Time.time + replanInterval * Random.Range(0.8f, 1.2f);
     }
 
-    // Same goal, new route from the current cell (uses the current densities).
-    // If no route is found, the old one is kept.
+    // Same goal, new route from the current cell. Keeps the old route if none is found.
     public bool Replan()
     {
         if (goalCell == null) return false;

@@ -4,7 +4,7 @@ using UnityEngine;
 public class Simulator : MonoBehaviour
 {
     static Simulator _instance;
-    public static Simulator Instance => _instance;           // null-safe access (e.g. on quit)
+    public static Simulator Instance => _instance;
     public static Simulator GetInstance()
     {
         if (_instance == null)
@@ -15,8 +15,26 @@ public class Simulator : MonoBehaviour
         return _instance;
     }
 
-    // Scene limits (set by CrowdGenerator)
-    float xMin = -10f, xMax = 10f, zMin = -10f, zMax = 10f;
+    [Header("Steering")]
+    [SerializeField] bool doSeek = false;
+    [SerializeField] bool doAvoidObstacles = true;
+    [SerializeField] bool doAvoidAgents = false;
+    [SerializeField] float seekWeight = 1f;
+    [SerializeField] float obstacleWeight = 0.7f;
+    [SerializeField] float agentWeight = 0.5f;
+    [SerializeField] float lookAhead = 1.5f;
+    [SerializeField] float cellRadiusScale = 1.1f;
+
+    [Header("Corners")]
+    [SerializeField, Range(0.1f, 1f)] float minCornerSpeed = 0.35f;  // speed factor at a U-turn
+    [SerializeField] float slowRadius = 2f;                          // start slowing this close to a corner
+
+    [Header("Path following")]
+    [SerializeField] bool doFollowPath = true;
+    [SerializeField] float followWeight = 1f;
+    [SerializeField] float predictTime = 0.25f;   // seconds of prediction
+    [SerializeField] float pathRadius = 0.5f;     // free deviation around the route
+    [SerializeField] float pathAhead = 1.2f;      // metres ahead on the route to aim at
 
     readonly List<Agent> agents = new List<Agent>();
     readonly List<Agent> pendingRemoval = new List<Agent>();
@@ -26,17 +44,6 @@ public class Simulator : MonoBehaviour
     {
         if (_instance != null && _instance != this) { Destroy(gameObject); return; }
         _instance = this;
-    }
-
-    // ---------- Scene limits ----------
-    public void SetBounds(float xMin, float xMax, float zMin, float zMax)
-    {
-        this.xMin = xMin; this.xMax = xMax; this.zMin = zMin; this.zMax = zMax;
-    }
-
-    public Vector3 RandomPoint(float y)
-    {
-        return new Vector3(Random.Range(xMin, xMax), y, Random.Range(zMin, zMax));
     }
 
     // ---------- Agent management (O(1) add / remove) ----------
@@ -57,7 +64,7 @@ public class Simulator : MonoBehaviour
         int i = a.simIndex;
         if (i < 0) return;
         int last = agents.Count - 1;
-        agents[i] = agents[last];       // swap the last agent into the hole
+        agents[i] = agents[last];
         agents[i].simIndex = i;
         agents.RemoveAt(last);
         if (a.cell != null) { a.cell.agentCount--; a.cell = null; }
@@ -72,57 +79,88 @@ public class Simulator : MonoBehaviour
 
     void UpdateSimulation(float dt)
     {
+        if (GridManager.Instance == null) return;
+        Grid grid = GridManager.Instance.grid;
+        float cellSize = grid.CellSize;
+
         updating = true;
 
-    for (int i = 0; i < agents.Count; i++)
-    {
-        Agent a = agents[i];
-
-        // Keep per-cell agent counts up to date (only touches counters on a cell change)
-        GridCell now = GridManager.Instance.grid.GetCell(a.transform.position);
-        if (now != a.cell)
+        for (int i = 0; i < agents.Count; i++)
         {
-            if (a.cell != null) a.cell.agentCount--;
-            if (now != null) now.agentCount++;
-            a.cell = now;
-        }
+            Agent a = agents[i];
+            PathManager path = a.Path;
 
-        PathManager path = a.Path;
-
-        if (path.replanInterval > 0f && Time.time >= path.nextReplanTime)
-        {
-            path.Replan();
-            path.ScheduleReplan();
-        }
-
-
-        // Need a route? (first tick, or the previous goal was reached)
-        if (!path.HasPath && !path.AssignNewGoal())
-        {
-            a.velocity = Vector3.zero;   // no valid path right now, retry next tick
-            continue;
-        }
-
-        // 2D vector to the current waypoint (ignore Y)
-        Vector3 toWp = path.CurrentWaypoint - a.transform.position;
-        toWp.y = 0f;
-
-        // Threshold grows with step length to avoid overshooting
-        float threshold = Mathf.Max(path.waypointRadius, a.maxSpeed * dt);
-        if (toWp.magnitude <= threshold)
-        {
-            path.NextWaypoint();
-            if (!path.HasPath && !path.AssignNewGoal())
+            // Keep per-cell agent counts up to date
+            GridCell now = grid.GetCell(a.transform.position);
+            if (now != a.cell)
             {
-                a.velocity = Vector3.zero;
-                continue;
+                if (a.cell != null) a.cell.agentCount--;
+                if (now != null) now.agentCount++;
+                a.cell = now;
             }
-            toWp = path.CurrentWaypoint - a.transform.position;
-            toWp.y = 0f;
-        }
 
-        a.velocity = toWp.normalized * a.maxSpeed;
-    }
+            // Periodic re-planning
+            if (path.replanInterval > 0f && Time.time >= path.nextReplanTime)
+            {
+                path.Replan();
+                path.ScheduleReplan();
+            }
+
+            // Make sure there's a route
+            if (!path.HasPath && !path.AssignNewGoal()) { a.velocity = Vector3.zero; continue; }
+
+            Vector3 pos = a.transform.position;
+            Vector3 toWp = Steering.Flat(path.CurrentWaypoint - pos);
+            Vector3 seg = Steering.Flat(path.CurrentWaypoint - path.PreviousWaypoint);
+            float dist = toWp.magnitude;
+
+            bool reached = dist <= Mathf.Max(path.waypointRadius, a.maxSpeed * dt);
+            bool passed = dist < cellSize && Vector3.Dot(toWp, seg) < 0f;   // crossed the waypoint
+            if (reached || passed)
+            {
+                path.NextWaypoint();
+                if (!path.HasPath && !path.AssignNewGoal()) { a.velocity = Vector3.zero; continue; }
+                toWp = Steering.Flat(path.CurrentWaypoint - pos);
+                dist = toWp.magnitude;
+            }
+            Vector3 goalDir = toWp.normalized;
+
+            // Slow down before a sharp turn (1 = straight on, -1 = U-turn)
+            float speedFactor = 1f;
+            if (path.TryGetNextWaypoint(out Vector3 next))
+            {
+                Vector3 nextDir = Steering.Flat(next - path.CurrentWaypoint).normalized;
+                float turn = (Vector3.Dot(goalDir, nextDir) + 1f) * 0.5f;     // 0..1
+                float cornerSpeed = Mathf.Lerp(minCornerSpeed, 1f, turn);
+                speedFactor = Mathf.Lerp(cornerSpeed, 1f, Mathf.Clamp01(dist / slowRadius));
+            }
+
+            Vector3 heading = Steering.Flat(a.velocity);
+            heading = heading.sqrMagnitude < 0.01f ? goalDir : heading.normalized;
+
+            // ---- Forces ----
+            Vector3 force = Vector3.zero;
+            if (doSeek)
+                force += seekWeight * Steering.Seek(a, path.CurrentWaypoint, speedFactor);
+            if (doFollowPath)
+                force += followWeight * Steering.FollowPath(a, path, predictTime, pathRadius, pathAhead, speedFactor);
+            if (doAvoidObstacles)
+            {
+                Vector3 avoid = Steering.AvoidObstacles(a, grid, heading, goalDir,
+                                                        Mathf.Min(lookAhead, dist), cellRadiusScale);
+                float u = Mathf.Clamp01(avoid.magnitude / a.maxForce);         // threat urgency 0..1
+                avoid -= Mathf.Min(0f, Vector3.Dot(avoid, goalDir)) * goalDir; // never push against the goal
+                force = force * (1f - u) + obstacleWeight * avoid;             // seek fades as threat nears
+            }
+
+            if (doAvoidAgents)
+                force += agentWeight * Steering.AvoidAgents(a, agents, heading, goalDir, lookAhead);
+
+            force = Steering.Truncate(force, a.maxForce);
+            a.velocity += force / a.Mass * dt;
+            a.velocity = Steering.Truncate(a.velocity, a.maxSpeed);
+            a.velocity.y = 0f;
+        }
 
         updating = false;
 
