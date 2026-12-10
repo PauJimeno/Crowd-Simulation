@@ -8,33 +8,38 @@ public class Simulator : MonoBehaviour
     public static Simulator GetInstance()
     {
         if (_instance == null)
-        {
-            GameObject go = new GameObject("Simulator");
-            _instance = go.AddComponent<Simulator>();
-        }
+            Debug.LogError("No Simulator found in the current scene!");
+
         return _instance;
     }
 
+    [Header("Mode")]
+    [Tooltip("Off: agents just move straight to the waypoint (exercise 3). On: steering forces (exercise 4).")]
+    [SerializeField] bool useSteering = true;
+
     [Header("Steering")]
     [SerializeField] bool doSeek = false;
+    [SerializeField] bool doFollowPath = true;
     [SerializeField] bool doAvoidObstacles = true;
     [SerializeField] bool doAvoidAgents = false;
     [SerializeField] float seekWeight = 1f;
+    [SerializeField] float followWeight = 1f;
     [SerializeField] float obstacleWeight = 0.7f;
-    [SerializeField] float agentWeight = 0.5f;
-    [SerializeField] float lookAhead = 1.5f;
-    [SerializeField] float cellRadiusScale = 1.1f;
-
-    [Header("Corners")]
-    [SerializeField, Range(0.1f, 1f)] float minCornerSpeed = 0.35f;  // speed factor at a U-turn
-    [SerializeField] float slowRadius = 2f;                          // start slowing this close to a corner
+    [SerializeField] float agentWeight = 1f;
+    [SerializeField] float lookAhead = 2f;
+    [SerializeField] float cellRadiusScale = 0.9f;
 
     [Header("Path following")]
-    [SerializeField] bool doFollowPath = true;
-    [SerializeField] float followWeight = 1f;
-    [SerializeField] float predictTime = 0.25f;   // seconds of prediction
-    [SerializeField] float pathRadius = 0.5f;     // free deviation around the route
-    [SerializeField] float pathAhead = 1.2f;      // metres ahead on the route to aim at
+    [SerializeField] float predictTime = 0.25f;
+    [SerializeField] float pathRadius = 0.5f;
+    [SerializeField] float pathAhead = 1.2f;
+
+    [Header("Corners")]
+    [SerializeField, Range(0.1f, 1f)] float minCornerSpeed = 0.35f;
+    [SerializeField] float slowRadius = 2f;
+
+    // Scene limits for plane mode (set by CrowdGenerator)
+    float xMin = -10f, xMax = 10f, zMin = -10f, zMax = 10f;
 
     readonly List<Agent> agents = new List<Agent>();
     readonly List<Agent> pendingRemoval = new List<Agent>();
@@ -42,8 +47,24 @@ public class Simulator : MonoBehaviour
 
     void Awake()
     {
-        if (_instance != null && _instance != this) { Destroy(gameObject); return; }
+        if (_instance != null && _instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+
         _instance = this;
+    }
+
+    // ---------- Scene limits (plane mode) ----------
+    public void SetBounds(float xMin, float xMax, float zMin, float zMax)
+    {
+        this.xMin = xMin; this.xMax = xMax; this.zMin = zMin; this.zMax = zMax;
+    }
+
+    public Vector3 RandomPoint(float y)
+    {
+        return new Vector3(Random.Range(xMin, xMax), y, Random.Range(zMin, zMax));
     }
 
     // ---------- Agent management (O(1) add / remove) ----------
@@ -79,9 +100,10 @@ public class Simulator : MonoBehaviour
 
     void UpdateSimulation(float dt)
     {
-        if (GridManager.Instance == null) return;
-        Grid grid = GridManager.Instance.grid;
-        float cellSize = grid.CellSize;
+        GridManager gm = GridManager.Instance;
+        bool useGrid = gm != null;
+        Grid grid = useGrid ? gm.grid : null;
+        float cellSize = useGrid ? grid.CellSize : 1f;
 
         updating = true;
 
@@ -89,6 +111,9 @@ public class Simulator : MonoBehaviour
         {
             Agent a = agents[i];
             PathManager path = a.Path;
+
+            // No grid in the scene: exercise 2 behaviour (random points, no pathfinding)
+            if (!useGrid) { PlaneStep(a, path, dt); continue; }
 
             // Keep per-cell agent counts up to date
             GridCell now = grid.GetCell(a.transform.position);
@@ -106,7 +131,6 @@ public class Simulator : MonoBehaviour
                 path.ScheduleReplan();
             }
 
-            // Make sure there's a route
             if (!path.HasPath && !path.AssignNewGoal()) { a.velocity = Vector3.zero; continue; }
 
             Vector3 pos = a.transform.position;
@@ -115,7 +139,7 @@ public class Simulator : MonoBehaviour
             float dist = toWp.magnitude;
 
             bool reached = dist <= Mathf.Max(path.waypointRadius, a.maxSpeed * dt);
-            bool passed = dist < cellSize && Vector3.Dot(toWp, seg) < 0f;   // crossed the waypoint
+            bool passed = dist < cellSize && Vector3.Dot(toWp, seg) < 0f;
             if (reached || passed)
             {
                 path.NextWaypoint();
@@ -125,12 +149,19 @@ public class Simulator : MonoBehaviour
             }
             Vector3 goalDir = toWp.normalized;
 
-            // Slow down before a sharp turn (1 = straight on, -1 = U-turn)
+            // Exercise 3: no steering, go straight to the waypoint
+            if (!useSteering)
+            {
+                a.velocity = goalDir * a.maxSpeed;
+                continue;
+            }
+
+            // Slow down before a sharp turn
             float speedFactor = 1f;
             if (path.TryGetNextWaypoint(out Vector3 next))
             {
                 Vector3 nextDir = Steering.Flat(next - path.CurrentWaypoint).normalized;
-                float turn = (Vector3.Dot(goalDir, nextDir) + 1f) * 0.5f;     // 0..1
+                float turn = (Vector3.Dot(goalDir, nextDir) + 1f) * 0.5f;
                 float cornerSpeed = Mathf.Lerp(minCornerSpeed, 1f, turn);
                 speedFactor = Mathf.Lerp(cornerSpeed, 1f, Mathf.Clamp01(dist / slowRadius));
             }
@@ -144,13 +175,14 @@ public class Simulator : MonoBehaviour
                 force += seekWeight * Steering.Seek(a, path.CurrentWaypoint, speedFactor);
             if (doFollowPath)
                 force += followWeight * Steering.FollowPath(a, path, predictTime, pathRadius, pathAhead, speedFactor);
+
             if (doAvoidObstacles)
             {
                 Vector3 avoid = Steering.AvoidObstacles(a, grid, heading, goalDir,
                                                         Mathf.Min(lookAhead, dist), cellRadiusScale);
-                float u = Mathf.Clamp01(avoid.magnitude / a.maxForce);         // threat urgency 0..1
-                avoid -= Mathf.Min(0f, Vector3.Dot(avoid, goalDir)) * goalDir; // never push against the goal
-                force = force * (1f - u) + obstacleWeight * avoid;             // seek fades as threat nears
+                float u = Mathf.Clamp01(avoid.magnitude / a.maxForce);
+                avoid -= Mathf.Min(0f, Vector3.Dot(avoid, goalDir)) * goalDir;
+                force = force * (1f - u) + obstacleWeight * avoid;
             }
 
             if (doAvoidAgents)
@@ -166,5 +198,18 @@ public class Simulator : MonoBehaviour
 
         foreach (Agent a in pendingRemoval) RemoveNow(a);
         pendingRemoval.Clear();
+    }
+
+    // Exercise 2: go to a random point, pick a new one when reached
+    void PlaneStep(Agent a, PathManager path, float dt)
+    {
+        Vector3 toGoal = Steering.Flat(path.Goal - a.transform.position);
+        float threshold = Mathf.Max(path.goalRadius, a.maxSpeed * dt);   // avoids overshooting
+        if (toGoal.magnitude <= threshold)
+        {
+            path.AssignNewGoal();
+            toGoal = Steering.Flat(path.Goal - a.transform.position);
+        }
+        a.velocity = toGoal.normalized * a.maxSpeed;
     }
 }

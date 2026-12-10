@@ -544,54 +544,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &1196740923
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1196740925}
-  - component: {fileID: 1196740924}
-  m_Layer: 0
-  m_Name: CrowdGenerator
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1196740924
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1196740923}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 33a79794cff439ae382ddb52e26ae758, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CrowdGenerator
-  agentPrefab: {fileID: 7365215802386281256, guid: 2882ace6149ff25d6be2597e791b2a45, type: 3}
-  gridManager: {fileID: 2134429429}
-  agentCount: 100
-  maxAttemptsPerAgent: 30
---- !u!4 &1196740925
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1196740923}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.39289, y: 3.09532, z: 1.71075}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2134429426
 GameObject:
   m_ObjectHideFlags: 0
@@ -601,14 +553,31 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2134429428}
-  - component: {fileID: 2134429429}
+  - component: {fileID: 2134429427}
   m_Layer: 0
-  m_Name: GridManager
+  m_Name: CrowdGenerator
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
+--- !u!114 &2134429427
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2134429426}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 33a79794cff439ae382ddb52e26ae758, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CrowdGenerator
+  agentPrefab: {fileID: 7915690607016053182, guid: 53cc5f1efdc788e89baeb6f3ea1e6ee6, type: 3}
+  gridManager: {fileID: 0}
+  planeSurface: {fileID: 1032909868}
+  agentCount: 200
+  maxAttemptsPerAgent: 30
 --- !u!4 &2134429428
 Transform:
   m_ObjectHideFlags: 0
@@ -624,33 +593,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &2134429429
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2134429426}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e163672a525bbdcc9948a91e1912e7cb, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::GridManager
-  numRows: 30
-  numColumns: 30
-  cellSize: 2
-  obstacleProbability: 0.3
-  planeSurface: {fileID: 1032909868}
-  obstaclePrefab: {fileID: 4348630688434549787, guid: 3fd1ef76eb235e65a8c006d4871bd821, type: 3}
-  obstacleHeight: 2
-  debug: 1
-  densityWeight: 0.5
-  maxNodes: 0
-  maxTime: 0
-  maxDepth: 0
-  useARA: 1
-  initialEpsilon: 3
-  epsilonStep: 0.5
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -660,4 +602,3 @@ SceneRoots:
   - {fileID: 832575519}
   - {fileID: 1032909868}
   - {fileID: 2134429428}
-  - {fileID: 1196740925}

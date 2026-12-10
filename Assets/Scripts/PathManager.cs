@@ -3,22 +3,26 @@ using UnityEngine;
 
 public class PathManager : MonoBehaviour
 {
-    public float waypointRadius = 0.6f;          // about 0.3 x cell size
+    public float waypointRadius = 0.6f;          // grid mode: about 0.3 x cell size
+    public float goalRadius = 0.3f;              // plane mode: distance that counts as "goal reached"
     public int maxGoalAttempts = 10;
     public float replanInterval = 2f;            // seconds, 0 = never re-plan
     [HideInInspector] public float nextReplanTime;
 
-    public IReadOnlyList<GridCell> Waypoints => path;
-    public int CurrentIndex => index;
-
     readonly List<GridCell> path = new List<GridCell>();
     int index;
     GridCell goalCell;
+    Vector3 simpleGoal;                          // plane mode only
+
+    bool UsesGrid => GridManager.Instance != null;
 
     public bool HasPath => index < path.Count;
     public Vector3 CurrentWaypoint => path[index].Center;
     public Vector3 PreviousWaypoint => path[Mathf.Max(index - 1, 0)].Center;
-    public Vector3 Goal => path.Count > 0 ? path[path.Count - 1].Center : transform.position;
+    public IReadOnlyList<GridCell> Waypoints => path;
+    public int CurrentIndex => index;
+    public Vector3 Goal => !UsesGrid ? simpleGoal
+                         : (path.Count > 0 ? path[path.Count - 1].Center : transform.position);
 
     void Awake()
     {
@@ -28,7 +32,6 @@ public class PathManager : MonoBehaviour
 
     public void NextWaypoint() { index++; }
 
-    // Waypoint after the current one, if any (used to slow down before corners)
     public bool TryGetNextWaypoint(out Vector3 p)
     {
         if (index + 1 < path.Count) { p = path[index + 1].Center; return true; }
@@ -40,6 +43,13 @@ public class PathManager : MonoBehaviour
     {
         path.Clear();
         index = 0;
+
+        // Plane mode (exercise 2): random point inside the scene limits
+        if (!UsesGrid)
+        {
+            simpleGoal = Simulator.GetInstance().RandomPoint(transform.position.y);
+            return true;
+        }
 
         GridManager gm = GridManager.Instance;
         GridCell start = gm.grid.GetCell(transform.position);
@@ -67,10 +77,9 @@ public class PathManager : MonoBehaviour
         nextReplanTime = Time.time + replanInterval * Random.Range(0.8f, 1.2f);
     }
 
-    // Same goal, new route from the current cell. Keeps the old route if none is found.
     public bool Replan()
     {
-        if (goalCell == null) return false;
+        if (!UsesGrid || goalCell == null) return false;
         GridManager gm = GridManager.Instance;
         GridCell start = gm.grid.GetCell(transform.position);
         if (start == null || start.IsOccupied || start == goalCell) return false;
@@ -86,9 +95,17 @@ public class PathManager : MonoBehaviour
 
     void OnDrawGizmosSelected()
     {
-        if (!Application.isPlaying || path.Count == 0) return;
+        if (!Application.isPlaying) return;
         Gizmos.color = Color.yellow;
         Vector3 up = Vector3.up * 0.2f;
+
+        if (!UsesGrid)
+        {
+            Gizmos.DrawLine(transform.position + up, simpleGoal + up);
+            Gizmos.DrawWireSphere(simpleGoal + up, goalRadius);
+            return;
+        }
+        if (path.Count == 0) return;
         Vector3 prev = transform.position;
         for (int i = index; i < path.Count; i++)
         {

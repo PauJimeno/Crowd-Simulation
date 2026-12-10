@@ -4,11 +4,15 @@ using UnityEngine;
 public class CrowdGenerator : MonoBehaviour
 {
     [SerializeField] Agent agentPrefab;
-    [SerializeField] GridManager gridManager;
+    [SerializeField] GridManager gridManager;   // leave EMPTY in the plane-only scene (exercise 2)
+    [SerializeField] Transform planeSurface;    // used only when Grid Manager is empty
     [SerializeField, Min(1)] int agentCount = 50;
     [SerializeField] int maxAttemptsPerAgent = 30;
 
     readonly List<Agent> agents = new List<Agent>();
+
+    // plane mode limits
+    float xMin, xMax, zMin, zMax;
 
     void Start()
     {
@@ -17,20 +21,33 @@ public class CrowdGenerator : MonoBehaviour
 
     void Generate()
     {
-        Grid grid = gridManager.grid;
-        float cellSize = grid.CellSize;
-        float groundY = gridManager.FloorY;
+        bool useGrid = gridManager != null;
+        float groundY;
+        float jitter = 0f;
+
+        if (useGrid)
+        {
+            groundY = gridManager.FloorY;
+            jitter = Mathf.Max(0f, gridManager.grid.CellSize * 0.5f - agentPrefab.radius);
+        }
+        else
+        {
+            Bounds b = planeSurface.GetComponent<Collider>().bounds;
+            float m = agentPrefab.radius;
+            xMin = b.min.x + m; xMax = b.max.x - m;
+            zMin = b.min.z + m; zMax = b.max.z - m;
+            groundY = b.max.y;
+            // goals use the same limits (set BEFORE agents are created)
+            Simulator.GetInstance().SetBounds(xMin, xMax, zMin, zMax);
+        }
 
         CapsuleCollider cap = agentPrefab.GetComponent<CapsuleCollider>();
         float halfHeight = cap.height * 0.5f * agentPrefab.transform.localScale.y;
-
-        // Room left inside a cell around the agent's body
-        float jitter = Mathf.Max(0f, cellSize * 0.5f - agentPrefab.radius);
         float minDist = 2f * agentPrefab.radius;
 
         for (int i = 0; i < agentCount; i++)
         {
-            if (!TryGetFreePosition(grid, jitter, minDist, out Vector3 p))
+            if (!TryGetFreePosition(useGrid, jitter, minDist, out Vector3 p))
             {
                 Debug.LogWarning($"Only placed {agents.Count} of {agentCount} agents (no free space).");
                 break;
@@ -46,15 +63,22 @@ public class CrowdGenerator : MonoBehaviour
         }
     }
 
-    bool TryGetFreePosition(Grid grid, float jitter, float minDist, out Vector3 result)
+    bool TryGetFreePosition(bool useGrid, float jitter, float minDist, out Vector3 result)
     {
         for (int attempt = 0; attempt < maxAttemptsPerAgent; attempt++)
         {
-            GridCell cell = grid.GetRandomFreeCell();
-            if (cell == null) break;
+            Vector3 p;
+            if (useGrid)
+            {
+                GridCell cell = gridManager.grid.GetRandomFreeCell();
+                if (cell == null) break;
+                p = cell.Center + new Vector3(Random.Range(-jitter, jitter), 0f, Random.Range(-jitter, jitter));
+            }
+            else
+            {
+                p = new Vector3(Random.Range(xMin, xMax), 0f, Random.Range(zMin, zMax));
+            }
 
-            Vector3 p = cell.Center + new Vector3(Random.Range(-jitter, jitter), 0f,
-                                                  Random.Range(-jitter, jitter));
             bool free = true;
             foreach (Agent a in agents)
             {

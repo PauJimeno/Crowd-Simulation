@@ -26,6 +26,9 @@ public class GridManager : MonoBehaviour
     [SerializeField, Min(1f)] float initialEpsilon = 3f;
     [SerializeField, Min(0.01f)] float epsilonStep = 0.5f;
 
+    [Header("Agent planner")]
+    [SerializeField] bool agentsUseARA = false;
+
     public Grid grid { get; private set; }
 
     float floorY;
@@ -100,7 +103,9 @@ public class GridManager : MonoBehaviour
         planeSurface.position = new Vector3(transform.position.x, planeSurface.position.y, transform.position.z);
 
         grid = new Grid(minX, minZ, numRows, numColumns, cellSize, obstacleProbability, floorY);
-        planner = new Grid_A_Star(0, 0f, 0); // Path finding algorithm Agents will use
+        planner = agentsUseARA ? (A_Star<GridCell, CellConnection, GridConnections, Grid, GridHeuristic>)
+                          new Grid_ARA_Star(0, 0.002f, 0, 3f, 0.5f)
+                        : new Grid_A_Star(0, 0f, 0); // Path finding algorithm Agents will use
 
         SpawnObstacles();
     }
@@ -122,6 +127,12 @@ public class GridManager : MonoBehaviour
             GameObject obstacle = Instantiate(obstaclePrefab, pos, Quaternion.identity, obstaclesRoot.transform);
             obstacle.transform.localScale = new Vector3(cellSize, obstacleHeight, cellSize);
         }
+    }
+
+    void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.P)) FindRandomPath();          // new random start/goal
+        if (Input.GetKeyDown(KeyCode.O)) { useARA = !useARA; Debug.Log("ARA*: " + useARA); }
     }
 
     void OnDrawGizmos()
